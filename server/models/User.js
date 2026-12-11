@@ -57,6 +57,7 @@ const { DataTypes, Model } = sequelize
 
 /**
  * @typedef AudioBookmarkObject
+ * @property {string} [episodeId]
  * @property {string} libraryItemId
  * @property {string} title
  * @property {number} time
@@ -868,10 +869,7 @@ class User extends Model {
    * @returns {AudioBookmarkObject|null}
    */
   findBookmark(libraryItemId, time, episodeId = null) {
-    if (episodeId) {
-      return this.bookmarks.find((bm) => bm.libraryItemId === libraryItemId && bm.episodeId === episodeId && bm.time == time)
-    }
-    return this.bookmarks.find((bm) => bm.libraryItemId === libraryItemId && bm.time == time)
+    return this.bookmarks.find((bm) => bm.libraryItemId === libraryItemId && (bm.episodeId ?? null) === episodeId && bm.time == time)
   }
 
   /**
@@ -938,15 +936,12 @@ class User extends Model {
    * @returns {Promise<boolean>} - true if bookmark was removed
    */
   async removeBookmark(libraryItemId, time, episodeId = null) {
-    if (!this.findBookmark(libraryItemId, time, episodeId)) {
+    const bookmark = this.findBookmark(libraryItemId, time, episodeId)
+    if (!bookmark) {
       Logger.error(`[User] removeBookmark not found`)
       return false
     }
-    if (episodeId) {
-      this.bookmarks = this.bookmarks.filter((bm) => bm.libraryItemId !== libraryItemId || bm.episodeId !== episodeId || bm.time !== time)
-    } else {
-      this.bookmarks = this.bookmarks.filter((bm) => bm.libraryItemId !== libraryItemId || bm.time !== time)
-    }
+    this.bookmarks = this.bookmarks.filter((bm) => bm !== bookmark)
     this.changed('bookmarks', true)
     await this.save()
     return true

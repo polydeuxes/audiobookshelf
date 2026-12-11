@@ -15,6 +15,26 @@ const parseUserAgent = require('../utils/parsers/parseUserAgent')
  * @typedef {Request & RequestUserObject} RequestWithUser
  */
 
+async function getBookmarkEpisodeId(req, res, libraryItem, required = true) {
+  const episodeId = req.method === 'GET' || req.method === 'DELETE' ? req.query.episode : req.body.episodeId
+  if (episodeId === undefined || episodeId === null) {
+    if (required && libraryItem.isPodcast) {
+      res.status(400).send('Podcast bookmarks require an episodeId')
+      return undefined
+    }
+    return null
+  }
+  if (!libraryItem.isPodcast || typeof episodeId !== 'string' || !isUUID(episodeId)) {
+    res.status(400).send('Invalid episodeId')
+    return undefined
+  }
+  const episode = await Database.podcastEpisodeModel.findOne({ where: { id: episodeId, podcastId: libraryItem.mediaId } })
+  if (!episode) {
+    res.sendStatus(404)
+    return undefined
+  }
+  return episodeId
+}
 class MeController {
   constructor() {}
 
@@ -142,7 +162,10 @@ class MeController {
       return res.sendStatus(403)
     }
 
-    const bookmarks = req.user.bookmarks?.filter((bookmark) => bookmark.libraryItemId === libraryItem.id).map((bookmark) => ({ ...bookmark })) || []
+    const episodeId = await getBookmarkEpisodeId(req, res, libraryItem, false)
+    if (episodeId === undefined) return
+    const bookmarks = req.user.bookmarks?.filter((bookmark) => bookmark.libraryItemId === libraryItem.id &&
+      (episodeId === null || bookmark.episodeId === episodeId)).map((bookmark) => ({ ...bookmark })) || []
     res.json({ bookmarks })
   }
 
@@ -336,7 +359,10 @@ class MeController {
       return res.sendStatus(403)
     }
 
-    const { time, title, episodeId } = req.body
+    const episodeId = await getBookmarkEpisodeId(req, res, libraryItem)
+    if (episodeId === undefined) return
+
+    const { time, title } = req.body
     if (isNullOrNaN(time)) {
       Logger.error(`[MeController] createBookmark invalid time`, time)
       return res.status(400).send('Invalid time')
@@ -369,7 +395,10 @@ class MeController {
       return res.sendStatus(403)
     }
 
-    const { time, title, episodeId } = req.body
+    const episodeId = await getBookmarkEpisodeId(req, res, libraryItem)
+    if (episodeId === undefined) return
+
+    const { time, title } = req.body
     if (isNullOrNaN(time)) {
       Logger.error(`[MeController] updateBookmark invalid time`, time)
       return res.status(400).send('Invalid time')
@@ -411,7 +440,8 @@ class MeController {
     if (isNaN(time)) {
       return res.status(400).send('Invalid time')
     }
-    const episodeId = req.query.episode
+    const episodeId = await getBookmarkEpisodeId(req, res, libraryItem)
+    if (episodeId === undefined) return
 
     if (!req.user.findBookmark(req.params.id, time, episodeId)) {
       Logger.error(`[MeController] removeBookmark not found`)
